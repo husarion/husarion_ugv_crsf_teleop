@@ -10,7 +10,7 @@ The main package for controlling robots using a CRSF compatible remote control. 
 
 ### Launch Files
 
-- `teleop.launch.py`: Launches crsf_teleop_node node. Automatically respawns node if a remote controller is connected. A namespace of a node can be set using the `namespace` launch argument. A custom parameters file can be provided by setting the `params_file` launch argument.
+- `teleop.launch.yaml`: Launches crsf_teleop_node node. Automatically respawns node if a remote controller is connected. A namespace of a node can be set using the `namespace` launch argument. A custom parameters file can be provided by setting the `params_file` launch argument.
 
 #### Parameters
 
@@ -19,14 +19,16 @@ The main package for controlling robots using a CRSF compatible remote control. 
 
 ### Configuration Files
 
-- [`crsf_teleop_panther.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_panther.yaml): Sets default Panther robot parameter values for the crsf_teleop_node when `teleop.launch.py` is launched.
-- [`crsf_teleop_lynx.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_lynx.yaml): Sets default Lynx robot parameter values for the crsf_teleop_node when `teleop.launch.py` is launched.
+- [`crsf_teleop_panther.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_panther.yaml): Sets default Panther robot parameter values for the crsf_teleop_node when `teleop.launch.yaml` is launched.
+- [`crsf_teleop_lynx.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_lynx.yaml): Sets default Lynx robot parameter values for the crsf_teleop_node when `teleop.launch.yaml` is launched.
 
 ### ROS Nodes
 
 #### crsf_teleop_node
 
 Translates received CRSF commands to velocity commands for the robot.
+
+It is also available as the composable node `husarion_ugv_crsf_teleop::CrsfTeleopNode`. If the receiver is unplugged, the node publishes a zero velocity command and keeps trying to reopen the serial port every 2 seconds.
 
 The following channels are used for controlling the robot via the TX16S remote control:
 

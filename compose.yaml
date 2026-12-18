@@ -1,6 +1,6 @@
 services:
   husarion_ugv_crsf_teleop:
-    image: husarion/crsf-teleop:jazzy-configurable-switch-channels
+    image: husarion/crsf-teleop:jazzy-cpp
     container_name: husarion_ugv_crsf_teleop
     network_mode: host
     ipc: host
@@ -15,4 +15,4 @@ services:
       - /dev:/dev
       - ./husarion_ugv_crsf_teleop/config:/config
     command: >
-      ros2 launch husarion_ugv_crsf_teleop teleop.launch.py params_file:=/config/crsf_teleop_panther.yaml
+      ros2 launch husarion_ugv_crsf_teleop teleop.launch.yaml params_file:=/config/crsf_teleop_panther.yaml

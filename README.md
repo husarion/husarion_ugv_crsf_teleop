@@ -72,7 +72,7 @@ By default the node is set up to work with Panther robot. To load Lynx configura
 
 ```yaml
 command: >
-      ros2 launch husarion_ugv_crsf_teleop teleop.launch.py params_file:=/config/crsf_teleop_lynx.yaml
+      ros2 launch husarion_ugv_crsf_teleop teleop.launch.yaml params_file:=/config/crsf_teleop_lynx.yaml
 ```
 
 Default parameter files for Panther and Lynx can be found in the `husarion_ugv_crsf_teleop/config` directory and can be changed directly.

@@ -1,0 +1,480 @@
+// Copyright 2026 Husarion sp. z o.o.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "husarion_ugv_crsf_teleop/crsf_teleop_node.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
+#include <rclcpp_components/register_node_macro.hpp>
+#include <stdexcept>
+#include <type_traits>
+
+namespace husarion_ugv_crsf_teleop
+{
+namespace
+{
+
+constexpr double kRequestedEStopThreshold = 0.5;
+constexpr double kSendCmdVelThreshold = -0.5;
+constexpr double kSrvMsgThreshold = 0.5;
+
+constexpr uint8_t kLinkQualityVeryLowThreshold = 15;
+constexpr uint8_t kLinkQualityLowThreshold = 30;
+
+constexpr double kPadDeadzone = 0.02;
+
+constexpr std::size_t kSpeedPresetsCount = 3;
+
+// RC remote stick to channel mapping (0-based)
+constexpr std::size_t kRightHorizontalIdx = 1;
+constexpr std::size_t kLeftVerticalIdx = 3;
+
+constexpr auto kSerialPollPeriod = std::chrono::milliseconds(10);
+constexpr auto kSerialReopenPeriod = std::chrono::seconds(2);
+constexpr auto kEStopRepublishPeriod = std::chrono::seconds(1);
+constexpr auto kServiceRequestTimeout = std::chrono::seconds(10);
+
+rcl_interfaces::msg::ParameterDescriptor Describe(const std::string & description)
+{
+  rcl_interfaces::msg::ParameterDescriptor descriptor;
+  descriptor.description = description;
+  descriptor.read_only = true;
+  return descriptor;
+}
+
+rcl_interfaces::msg::ParameterDescriptor DescribeChannel(const std::string & description)
+{
+  auto descriptor = Describe(description);
+  rcl_interfaces::msg::IntegerRange range;
+  range.from_value = 1;
+  range.to_value = crsf::kRcChannelsCount;
+  range.step = 1;
+  descriptor.integer_range.push_back(range);
+  return descriptor;
+}
+
+rcl_interfaces::msg::ParameterDescriptor DescribeSpeedPresets(const std::string & description)
+{
+  auto descriptor = Describe(description);
+  rcl_interfaces::msg::FloatingPointRange range;
+  range.from_value = 0.0;
+  range.to_value = 10.0;
+  descriptor.floating_point_range.push_back(range);
+  return descriptor;
+}
+
+std::string ToHex(uint8_t value)
+{
+  char buffer[5];
+  std::snprintf(buffer, sizeof(buffer), "0x%02X", value);
+  return buffer;
+}
+
+}  // namespace
+
+CrsfTeleopNode::CrsfTeleopNode(const rclcpp::NodeOptions & options)
+: Node("crsf_teleop", options), parser_([this](const crsf::Message & msg) { HandleMessage(msg); })
+{
+  DeclareParameters();
+
+  port_ = get_parameter("port").as_string();
+  baud_ = static_cast<int>(get_parameter("baud").as_int());
+  cmd_vel_stamped_ = get_parameter("cmd_vel_stamped").as_bool();
+  enable_cmd_vel_silence_switch_ = get_parameter("enable_cmd_vel_silence_switch").as_bool();
+  linear_speed_presets_ = get_parameter("linear_speed_presets").as_double_array();
+  angular_speed_presets_ = get_parameter("angular_speed_presets").as_double_array();
+  e_stop_channel_idx_ = GetChannelIndexParameter("e_stop_channel");
+  cmd_vel_silence_channel_idx_ = GetChannelIndexParameter("cmd_vel_silence_channel");
+  speed_preset_channel_idx_ = GetChannelIndexParameter("speed_preset_channel");
+
+  if (
+    linear_speed_presets_.size() != kSpeedPresetsCount ||
+    angular_speed_presets_.size() != kSpeedPresetsCount) {
+    throw std::invalid_argument("Speed presets must be a list of 3 values");
+  }
+  if (!SerialPort::IsBaudSupported(baud_)) {
+    throw std::invalid_argument("Unsupported baud rate: " + std::to_string(baud_));
+  }
+
+  const auto reliable_qos = rclcpp::QoS(1).reliable().durability_volatile();
+  const auto cmd_vel_topic = get_parameter("cmd_vel_topic").as_string();
+  if (cmd_vel_stamped_) {
+    cmd_vel_stamped_pub_ =
+      create_publisher<geometry_msgs::msg::TwistStamped>(cmd_vel_topic, reliable_qos);
+  } else {
+    cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>(cmd_vel_topic, reliable_qos);
+  }
+  link_status_pub_ =
+    create_publisher<husarion_ugv_crsf_interfaces::msg::LinkStatus>("link_status", reliable_qos);
+
+  e_stop_trigger_client_ = create_client<std_srvs::srv::Trigger>("hardware/e_stop_trigger");
+  e_stop_reset_client_ = create_client<std_srvs::srv::Trigger>("hardware/e_stop_reset");
+
+  CreateChannelInterfaces();
+
+  // The serial port is opened (and reopened after a failure) from the timer, so the node
+  // does not block its executor while the receiver is unavailable
+  TryOpenSerial();
+  serial_timer_ = create_wall_timer(kSerialPollPeriod, [this]() { SerialTimerCallback(); });
+
+  if (get_parameter("e_stop_republish").as_bool()) {
+    e_stop_republish_timer_ =
+      create_wall_timer(kEStopRepublishPeriod, [this]() { EStopRepublishTimerCallback(); });
+  }
+}
+
+void CrsfTeleopNode::DeclareParameters()
+{
+  declare_parameter("port", "/dev/ttyUSB0", Describe("CRSF receiver serial port"));
+  declare_parameter("baud", 576000, Describe("CRSF receiver baud rate"));
+  declare_parameter(
+    "cmd_vel_stamped", false, Describe("Publish cmd_vel as TwistStamped instead of Twist"));
+  declare_parameter("cmd_vel_topic", "cmd_vel", Describe("Topic to publish cmd_vel messages to"));
+  declare_parameter(
+    "e_stop_republish", false, Describe("Rebroadcast asserted e-stop signal once per second"));
+  declare_parameter(
+    "enable_cmd_vel_silence_switch", false,
+    Describe("Enable cmd_vel silence switch allowing other nodes to take control"));
+  declare_parameter(
+    "linear_speed_presets", std::vector<double>{0.5, 1.0, 2.0},
+    DescribeSpeedPresets("Selectable robot maximum linear speed for cmd_vel"));
+  declare_parameter(
+    "angular_speed_presets", std::vector<double>{0.5, 1.0, 2.0},
+    DescribeSpeedPresets("Selectable robot maximum angular speed for cmd_vel"));
+  declare_parameter(
+    "e_stop_channel", 5,
+    DescribeChannel("RC channel (1-based) of the emergency stop switch (SF on TX16S)"));
+  declare_parameter(
+    "cmd_vel_silence_channel", 7,
+    DescribeChannel("RC channel (1-based) of the cmd_vel silence switch (SA on TX16S)"));
+  declare_parameter(
+    "speed_preset_channel", 11,
+    DescribeChannel("RC channel (1-based) of the tri-state speed preset switch (SG on TX16S)"));
+
+  declare_parameter(
+    "channels_srv_setbool", std::vector<int64_t>{},
+    DescribeChannel("RC channels mapped to SetBool services"));
+  declare_parameter(
+    "channels_srv_trigger", std::vector<int64_t>{},
+    DescribeChannel("RC channels mapped to Trigger services"));
+  declare_parameter(
+    "channels_srv_empty", std::vector<int64_t>{},
+    DescribeChannel("RC channels mapped to Empty services"));
+  declare_parameter(
+    "channels_msg_float", std::vector<int64_t>{},
+    DescribeChannel("RC channels mapped to Float32 messages"));
+  declare_parameter(
+    "channels_msg_bool", std::vector<int64_t>{},
+    DescribeChannel("RC channels mapped to Bool messages"));
+}
+
+std::size_t CrsfTeleopNode::GetChannelIndexParameter(const std::string & name)
+{
+  // Parameters use 1-based channel numbers, the range is enforced by the descriptor
+  return static_cast<std::size_t>(get_parameter(name).as_int() - 1);
+}
+
+std::vector<std::size_t> CrsfTeleopNode::GetChannelListParameter(const std::string & name)
+{
+  std::vector<std::size_t> indices;
+  const auto channels = get_parameter(name).as_integer_array();
+  for (const auto channel : channels) {
+    if (channel < 1 || channel > static_cast<int64_t>(crsf::kRcChannelsCount)) {
+      throw std::invalid_argument(
+        "Parameter '" + name + "' contains channel " + std::to_string(channel) +
+        ", channels must be in range [1, " + std::to_string(crsf::kRcChannelsCount) + "]");
+    }
+    indices.push_back(static_cast<std::size_t>(channel - 1));
+  }
+  return indices;
+}
+
+void CrsfTeleopNode::CreateChannelInterfaces()
+{
+  const auto topic = [](std::size_t idx, const std::string & suffix) {
+    return "crsf_channel" + std::to_string(idx + 1) + "/" + suffix;
+  };
+
+  for (const auto idx : GetChannelListParameter("channels_srv_setbool")) {
+    setbool_channels_.push_back(
+      {idx, create_client<std_srvs::srv::SetBool>(topic(idx, "set_bool")), std::nullopt});
+  }
+  for (const auto idx : GetChannelListParameter("channels_srv_trigger")) {
+    trigger_channels_.push_back(
+      {idx, create_client<std_srvs::srv::Trigger>(topic(idx, "trigger")), std::nullopt});
+  }
+  for (const auto idx : GetChannelListParameter("channels_srv_empty")) {
+    empty_channels_.push_back(
+      {idx, create_client<std_srvs::srv::Empty>(topic(idx, "empty")), std::nullopt});
+  }
+  for (const auto idx : GetChannelListParameter("channels_msg_float")) {
+    float_channels_.push_back(
+      {idx, create_publisher<std_msgs::msg::Float32>(topic(idx, "float"), 10)});
+  }
+  for (const auto idx : GetChannelListParameter("channels_msg_bool")) {
+    bool_channels_.push_back({idx, create_publisher<std_msgs::msg::Bool>(topic(idx, "bool"), 10)});
+  }
+}
+
+void CrsfTeleopNode::TryOpenSerial()
+{
+  last_open_attempt_ = std::chrono::steady_clock::now();
+  try {
+    serial_.Open(port_, baud_);
+    parser_.Reset();
+    RCLCPP_INFO(get_logger(), "Opened serial port %s at %d baud", port_.c_str(), baud_);
+  } catch (const std::runtime_error & e) {
+    RCLCPP_ERROR(get_logger(), "Failed to open serial port: %s", e.what());
+  }
+}
+
+void CrsfTeleopNode::SerialTimerCallback()
+{
+  if (!serial_.IsOpen()) {
+    if (std::chrono::steady_clock::now() - *last_open_attempt_ >= kSerialReopenPeriod) {
+      TryOpenSerial();
+    }
+    return;
+  }
+
+  std::array<uint8_t, 512> buffer;
+  try {
+    std::size_t n;
+    do {
+      n = serial_.Read(buffer.data(), buffer.size());
+      parser_.Parse(buffer.data(), n);
+    } while (n == buffer.size());
+  } catch (const std::runtime_error & e) {
+    RCLCPP_ERROR(get_logger(), "%s, reopening %s", e.what(), port_.c_str());
+    serial_.Close();
+    HandleConnectionLost();
+  }
+}
+
+void CrsfTeleopNode::HandleMessage(const crsf::Message & msg)
+{
+  switch (static_cast<crsf::PacketType>(msg.type)) {
+    case crsf::PacketType::RC_CHANNELS_PACKED:
+      if (msg.payload.size() != crsf::kRcChannelsPackedLength) {
+        RCLCPP_WARN(get_logger(), "Invalid RC channels payload length: %zu", msg.payload.size());
+        return;
+      }
+      HandleRcChannels(crsf::NormalizeChannels(crsf::UnpackChannels(msg.payload)));
+      break;
+
+    case crsf::PacketType::LINK_STATISTICS:
+      HandleLinkStatistics(msg.payload);
+      break;
+
+    default:
+      RCLCPP_WARN(
+        get_logger(), "Unknown CRSF message (Type: %s, Length: %zu)", ToHex(msg.type).c_str(),
+        msg.payload.size());
+      break;
+  }
+}
+
+void CrsfTeleopNode::HandleRcChannels(const Channels & channels)
+{
+  HandleChannelServicesAndMessages(channels);
+
+  // Handle emergency stop from RC controller
+  // Asserted e-stop is retransmitted once per second by republish timer
+  // if enabled by the 'e_stop_republish' parameter
+  // Deasserted e-stop is transmitted only once
+  const bool requested_e_stop = channels[e_stop_channel_idx_] < kRequestedEStopThreshold;
+  if (requested_e_stop != rc_e_stop_state_) {
+    rc_e_stop_state_ = requested_e_stop;
+    CallService<std_srvs::srv::Trigger>(
+      rc_e_stop_state_ ? e_stop_trigger_client_ : e_stop_reset_client_);
+  }
+
+  // Disable sending cmd_vel if override switch is asserted
+  const bool send_cmd_vel = !enable_cmd_vel_silence_switch_ ||
+                            channels[cmd_vel_silence_channel_idx_] < kSendCmdVelThreshold;
+  if (!send_cmd_vel) {
+    return;
+  }
+
+  const auto speed_preset = static_cast<std::size_t>(std::clamp<long>(
+    std::lround(channels[speed_preset_channel_idx_]) + 1, 0, kSpeedPresetsCount - 1));
+
+  geometry_msgs::msg::Twist twist;
+  twist.linear.x = channels[kRightHorizontalIdx] * linear_speed_presets_[speed_preset];
+  twist.angular.z = -channels[kLeftVerticalIdx] * angular_speed_presets_[speed_preset];
+
+  if (std::abs(twist.linear.x) < kPadDeadzone) {
+    twist.linear.x = 0.0;
+  }
+  if (std::abs(twist.angular.z) < kPadDeadzone) {
+    twist.angular.z = 0.0;
+  }
+
+  PublishTwist(twist);
+}
+
+void CrsfTeleopNode::HandleChannelServicesAndMessages(const Channels & channels)
+{
+  for (auto & ch : setbool_channels_) {
+    const bool state = channels[ch.idx] > kSrvMsgThreshold;
+    if (ch.state != state) {
+      ch.state = state;
+      auto request = std::make_shared<std_srvs::srv::SetBool::Request>();
+      request->data = state;
+      CallService<std_srvs::srv::SetBool>(ch.client, request);
+    }
+  }
+
+  // Trigger and Empty services are called on the rising edge of the switch
+  for (auto & ch : trigger_channels_) {
+    const bool state = channels[ch.idx] > kSrvMsgThreshold;
+    if (ch.state != state) {
+      ch.state = state;
+      if (state) {
+        CallService<std_srvs::srv::Trigger>(ch.client);
+      }
+    }
+  }
+
+  for (auto & ch : empty_channels_) {
+    const bool state = channels[ch.idx] > kSrvMsgThreshold;
+    if (ch.state != state) {
+      ch.state = state;
+      if (state) {
+        CallService<std_srvs::srv::Empty>(ch.client);
+      }
+    }
+  }
+
+  for (const auto & ch : float_channels_) {
+    std_msgs::msg::Float32 msg;
+    msg.data = static_cast<float>(channels[ch.idx]);
+    ch.publisher->publish(msg);
+  }
+
+  for (const auto & ch : bool_channels_) {
+    std_msgs::msg::Bool msg;
+    msg.data = channels[ch.idx] > kSrvMsgThreshold;
+    ch.publisher->publish(msg);
+  }
+}
+
+void CrsfTeleopNode::HandleLinkStatistics(const std::vector<uint8_t> & payload)
+{
+  if (payload.size() < crsf::kLinkStatisticsLength) {
+    RCLCPP_WARN(get_logger(), "Invalid link statistics payload length: %zu", payload.size());
+    return;
+  }
+
+  const uint8_t last_lq = link_status_.lq;
+
+  link_status_.header.stamp = now();
+  link_status_.rssi_1 = -static_cast<int16_t>(payload[0]);
+  link_status_.rssi_2 = -static_cast<int16_t>(payload[1]);
+  link_status_.lq = payload[2];
+  link_status_.uplink_snr = static_cast<int8_t>(payload[3]);
+  link_status_.used_antenna = payload[4];
+  link_status_.mode = payload[5];
+  link_status_.tx_power = payload[6];
+  link_status_.downlink_rssi = -static_cast<int16_t>(payload[7]);
+  link_status_.downlink_lq = payload[8];
+  link_status_.downlink_snr = static_cast<int8_t>(payload[9]);
+
+  const uint8_t lq = link_status_.lq;
+
+  // Detect connection status
+  if (last_lq != 0 && lq == 0) {
+    RCLCPP_ERROR(get_logger(), "Connection lost");
+    // Publish empty cmd_vel to stop the robot
+    PublishTwist(geometry_msgs::msg::Twist());
+  }
+
+  if (last_lq == 0 && lq > 0) {
+    RCLCPP_INFO(get_logger(), "Connected");
+  }
+
+  // Warn on low link quality
+  if (last_lq != lq) {
+    if (lq < kLinkQualityVeryLowThreshold) {
+      RCLCPP_WARN(get_logger(), "Very low link quality: %u%%", lq);
+    } else if (lq < kLinkQualityLowThreshold) {
+      RCLCPP_WARN(get_logger(), "Low link quality: %u%%", lq);
+    } else if (last_lq < kLinkQualityLowThreshold) {
+      RCLCPP_INFO(get_logger(), "Link quality restored: %u%%", lq);
+    }
+  }
+
+  link_status_pub_->publish(link_status_);
+}
+
+void CrsfTeleopNode::HandleConnectionLost()
+{
+  // Receiver is gone, treat it like a lost radio link
+  if (link_status_.lq != 0) {
+    link_status_.lq = 0;
+    RCLCPP_ERROR(get_logger(), "Connection lost");
+    PublishTwist(geometry_msgs::msg::Twist());
+  }
+}
+
+void CrsfTeleopNode::EStopRepublishTimerCallback()
+{
+  if (rc_e_stop_state_) {
+    CallService<std_srvs::srv::Trigger>(e_stop_trigger_client_);
+  }
+}
+
+void CrsfTeleopNode::PublishTwist(const geometry_msgs::msg::Twist & twist)
+{
+  if (cmd_vel_stamped_) {
+    geometry_msgs::msg::TwistStamped msg;
+    msg.header.stamp = now();
+    msg.twist = twist;
+    cmd_vel_stamped_pub_->publish(msg);
+  } else {
+    cmd_vel_pub_->publish(twist);
+  }
+}
+
+template <typename ServiceT>
+void CrsfTeleopNode::CallService(
+  const typename rclcpp::Client<ServiceT>::SharedPtr & client,
+  typename ServiceT::Request::SharedPtr request)
+{
+  if (!client->service_is_ready()) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), 5000, "Service %s is not available", client->get_service_name());
+    return;
+  }
+
+  // Drop requests that never got a response so they do not accumulate
+  client->prune_requests_older_than(std::chrono::system_clock::now() - kServiceRequestTimeout);
+
+  client->async_send_request(
+    request, [logger = get_logger(), name = std::string(client->get_service_name())](
+               typename rclcpp::Client<ServiceT>::SharedFuture future) {
+      if constexpr (!std::is_same_v<ServiceT, std_srvs::srv::Empty>) {
+        const auto response = future.get();
+        if (!response->success) {
+          RCLCPP_WARN(logger, "Service %s failed: %s", name.c_str(), response->message.c_str());
+        }
+      }
+    });
+}
+
+}  // namespace husarion_ugv_crsf_teleop
+
+RCLCPP_COMPONENTS_REGISTER_NODE(husarion_ugv_crsf_teleop::CrsfTeleopNode)

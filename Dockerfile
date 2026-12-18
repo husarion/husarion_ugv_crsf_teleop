@@ -26,4 +26,4 @@ RUN apt-get update --fix-missing && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-CMD ["ros2", "launch", "husarion_ugv_crsf_teleop", "teleop.launch.py"]
+CMD ["ros2", "launch", "husarion_ugv_crsf_teleop", "teleop.launch.yaml"]
