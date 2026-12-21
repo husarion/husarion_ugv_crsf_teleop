@@ -1,0 +1,6 @@
+# Speed limits for the Panther robot, selected with the speed preset switch.
+/**:
+  crsf_teleop:
+    ros__parameters:
+      linear_speed_presets: [0.4, 1.2, 2.0]
+      angular_speed_presets: [0.39, 0.78, 1.88]

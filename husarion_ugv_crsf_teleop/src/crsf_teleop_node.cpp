@@ -21,6 +21,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 namespace husarion_ugv_crsf_teleop
 {
@@ -75,6 +76,12 @@ rcl_interfaces::msg::ParameterDescriptor DescribeSpeedPresets(const std::string 
   return descriptor;
 }
 
+// Name of the parameter selecting the interface of an auxiliary RC channel (1-based)
+std::string AuxChannelParameterName(std::size_t channel)
+{
+  return "aux_channels.ch" + std::to_string(channel);
+}
+
 std::string ToHex(uint8_t value)
 {
   char buffer[5];
@@ -124,7 +131,7 @@ CrsfTeleopNode::CrsfTeleopNode(const rclcpp::NodeOptions & options)
   e_stop_trigger_client_ = create_client<std_srvs::srv::Trigger>("hardware/e_stop_trigger");
   e_stop_reset_client_ = create_client<std_srvs::srv::Trigger>("hardware/e_stop_reset");
 
-  CreateChannelInterfaces();
+  CreateAuxChannelInterfaces();
 
   // The serial port is opened (and reopened after a failure) from the timer, so the node
   // does not block its executor while the receiver is unavailable
@@ -172,21 +179,15 @@ void CrsfTeleopNode::DeclareParameters()
     "speed_preset_channel", 11,
     DescribeChannel("RC channel (1-based) of the tri-state speed preset switch (SG on TX16S)"));
 
-  declare_parameter(
-    "channels_srv_setbool", std::vector<int64_t>{},
-    DescribeChannel("RC channels mapped to SetBool services"));
-  declare_parameter(
-    "channels_srv_trigger", std::vector<int64_t>{},
-    DescribeChannel("RC channels mapped to Trigger services"));
-  declare_parameter(
-    "channels_srv_empty", std::vector<int64_t>{},
-    DescribeChannel("RC channels mapped to Empty services"));
-  declare_parameter(
-    "channels_msg_float", std::vector<int64_t>{},
-    DescribeChannel("RC channels mapped to Float32 messages"));
-  declare_parameter(
-    "channels_msg_bool", std::vector<int64_t>{},
-    DescribeChannel("RC channels mapped to Bool messages"));
+  // One string per channel instead of a list of channels per interface type, so unused
+  // channels are simply omitted from the parameters file (an empty YAML list has no type)
+  for (std::size_t channel = 1; channel <= crsf::kRcChannelsCount; ++channel) {
+    auto descriptor = Describe(
+      "Interface of auxiliary RC channel " + std::to_string(channel) +
+      ", empty string leaves the channel unused");
+    descriptor.additional_constraints = "One of: set_bool, trigger, empty, float, bool";
+    declare_parameter(AuxChannelParameterName(channel), "", descriptor);
+  }
 }
 
 std::size_t CrsfTeleopNode::GetChannelIndexParameter(const std::string & name)
@@ -195,45 +196,59 @@ std::size_t CrsfTeleopNode::GetChannelIndexParameter(const std::string & name)
   return static_cast<std::size_t>(get_parameter(name).as_int() - 1);
 }
 
-std::vector<std::size_t> CrsfTeleopNode::GetChannelListParameter(const std::string & name)
+void CrsfTeleopNode::CheckAuxChannelIsFree(std::size_t idx, const std::string & name) const
 {
-  std::vector<std::size_t> indices;
-  const auto channels = get_parameter(name).as_integer_array();
-  for (const auto channel : channels) {
-    if (channel < 1 || channel > static_cast<int64_t>(crsf::kRcChannelsCount)) {
+  const std::array<std::pair<const char *, std::size_t>, 4> control_channels{{
+    {"linear_velocity_channel", linear_velocity_channel_idx_},
+    {"angular_velocity_channel", angular_velocity_channel_idx_},
+    {"e_stop_channel", e_stop_channel_idx_},
+    {"speed_preset_channel", speed_preset_channel_idx_},
+  }};
+
+  for (const auto & [control_name, control_idx] : control_channels) {
+    if (idx == control_idx) {
       throw std::invalid_argument(
-        "Parameter '" + name + "' contains channel " + std::to_string(channel) +
-        ", channels must be in range [1, " + std::to_string(crsf::kRcChannelsCount) + "]");
+        "Parameter '" + name + "' uses channel " + std::to_string(idx + 1) +
+        ", which is already assigned to '" + control_name + "'");
     }
-    indices.push_back(static_cast<std::size_t>(channel - 1));
   }
-  return indices;
+  // The silence channel is free for other uses while the silence switch is disabled
+  if (enable_cmd_vel_silence_switch_ && idx == cmd_vel_silence_channel_idx_) {
+    throw std::invalid_argument(
+      "Parameter '" + name + "' uses channel " + std::to_string(idx + 1) +
+      ", which is already assigned to 'cmd_vel_silence_channel'");
+  }
 }
 
-void CrsfTeleopNode::CreateChannelInterfaces()
+void CrsfTeleopNode::CreateAuxChannelInterfaces()
 {
-  const auto topic = [](std::size_t idx, const std::string & suffix) {
-    return "crsf_channel" + std::to_string(idx + 1) + "/" + suffix;
-  };
+  for (std::size_t idx = 0; idx < crsf::kRcChannelsCount; ++idx) {
+    const auto name = AuxChannelParameterName(idx + 1);
+    const auto interface = get_parameter(name).as_string();
+    if (interface.empty()) {
+      continue;
+    }
+    CheckAuxChannelIsFree(idx, name);
 
-  for (const auto idx : GetChannelListParameter("channels_srv_setbool")) {
-    setbool_channels_.push_back(
-      {idx, create_client<std_srvs::srv::SetBool>(topic(idx, "set_bool")), std::nullopt});
-  }
-  for (const auto idx : GetChannelListParameter("channels_srv_trigger")) {
-    trigger_channels_.push_back(
-      {idx, create_client<std_srvs::srv::Trigger>(topic(idx, "trigger")), std::nullopt});
-  }
-  for (const auto idx : GetChannelListParameter("channels_srv_empty")) {
-    empty_channels_.push_back(
-      {idx, create_client<std_srvs::srv::Empty>(topic(idx, "empty")), std::nullopt});
-  }
-  for (const auto idx : GetChannelListParameter("channels_msg_float")) {
-    float_channels_.push_back(
-      {idx, create_publisher<std_msgs::msg::Float32>(topic(idx, "float"), 10)});
-  }
-  for (const auto idx : GetChannelListParameter("channels_msg_bool")) {
-    bool_channels_.push_back({idx, create_publisher<std_msgs::msg::Bool>(topic(idx, "bool"), 10)});
+    // The interface name doubles as the topic or service name suffix
+    const auto topic = "crsf_channel" + std::to_string(idx + 1) + "/" + interface;
+    if (interface == "set_bool") {
+      setbool_channels_.push_back(
+        {idx, create_client<std_srvs::srv::SetBool>(topic), std::nullopt});
+    } else if (interface == "trigger") {
+      trigger_channels_.push_back(
+        {idx, create_client<std_srvs::srv::Trigger>(topic), std::nullopt});
+    } else if (interface == "empty") {
+      empty_channels_.push_back({idx, create_client<std_srvs::srv::Empty>(topic), std::nullopt});
+    } else if (interface == "float") {
+      float_channels_.push_back({idx, create_publisher<std_msgs::msg::Float32>(topic, 10)});
+    } else if (interface == "bool") {
+      bool_channels_.push_back({idx, create_publisher<std_msgs::msg::Bool>(topic, 10)});
+    } else {
+      throw std::invalid_argument(
+        "Parameter '" + name + "' has unknown value '" + interface +
+        "', expected one of: set_bool, trigger, empty, float, bool");
+    }
   }
 }
 

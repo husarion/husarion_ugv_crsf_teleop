@@ -62,8 +62,8 @@ private:
 
   void DeclareParameters();
   std::size_t GetChannelIndexParameter(const std::string & name);
-  std::vector<std::size_t> GetChannelListParameter(const std::string & name);
-  void CreateChannelInterfaces();
+  void CheckAuxChannelIsFree(std::size_t idx, const std::string & name) const;
+  void CreateAuxChannelInterfaces();
 
   void SerialTimerCallback();
   void TryOpenSerial();

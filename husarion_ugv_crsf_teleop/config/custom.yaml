@@ -1,0 +1,12 @@
+# Custom parameters, loaded after all other configuration files so they override them.
+# Uncomment and edit the lines below, see ROS_API.md for all parameters.
+#
+# Auxiliary RC channels: map unused channels to set_bool, trigger or empty service
+# clients, or to float or bool publishers (named crsf_channel<N>/<interface>).
+#
+# /**:
+#   crsf_teleop:
+#     ros__parameters:
+#       aux_channels:
+#         ch9: set_bool
+#         ch10: trigger

@@ -66,17 +66,22 @@ git clone https://github.com/husarion/husarion_ugv_crsf_teleop.git
 cd husarion_ugv_crsf_teleop
 ```
 
-#### 4. Edit Parameters File
+#### 4. Select robot and remote control
 
-By default the node is set up to work with Panther robot. To load Lynx configuration, you need to change the `params_file` parameter in the `docker-compose.yml` file.
+By default the node is set up to work with the Panther robot and the RadioMaster TX16S remote control. Select a different configuration with the `ROBOT_MODEL` (`panther`, `lynx`) and `RADIO` (`tx16s`, `t8l`) environment variables, e.g.:
 
-```yaml
-command: >
-      ros2 launch husarion_ugv_crsf_teleop teleop.launch.yaml params_file:=/config/crsf_teleop_lynx.yaml
+```bash
+export ROBOT_MODEL=lynx RADIO=t8l
 ```
 
-Default parameter files for Panther and Lynx can be found in the `husarion_ugv_crsf_teleop/config` directory and can be changed directly. Files prefixed with `t8l_` (e.g. `t8l_crsf_teleop_panther.yaml`) are set up for the RadioMaster T8L remote control.
-Custom parameters file can be provided by setting the `params_file` launch argument.
+The parameters are split into files in the `husarion_ugv_crsf_teleop/config` directory, which is mounted into the container:
+
+- `common.yaml` - parameters shared by all robots and remote controls,
+- `robot/<robot_model>.yaml` - speed presets of the robot,
+- `radio/<radio>.yaml` - channel mapping of the remote control,
+- `custom.yaml` - your own parameters, loaded last so they override all other files.
+
+To change a parameter, add it to `custom.yaml`. A different file can be provided with the `params_file` launch argument.
 
 #### 5. Start Docker service
 
@@ -142,12 +147,18 @@ RC controller has some additional buttons that can be used for different functio
 
 The channels used by the SF, SA and SG switches can be remapped with the `e_stop_channel`, `cmd_vel_silence_channel` and `speed_preset_channel` parameters.
 
-> [!WARNING] SF switch
-> By default the SA switch has no functionality assigned. You can enable silence mode by adding the following line to the custom `params.yaml` file:
->
-> ```yaml
-> silence_cmd_vel: true
-> ```
+The silence switch is enabled in `common.yaml`. To disable it, set `enable_cmd_vel_silence_switch: false` in `custom.yaml`.
+
+Unused channels can be mapped to services and topics with the `aux_channels` parameter, e.g. in `custom.yaml`:
+
+```yaml
+/**:
+  crsf_teleop:
+    ros__parameters:
+      aux_channels:
+        ch9: set_bool  # calls crsf_channel9/set_bool service when the switch changes
+        ch10: float  # publishes crsf_channel10/float topic with the channel value
+```
 
 ## ROS node API
 
@@ -175,3 +186,4 @@ The channels used by the SF, SA and SG switches can be remapped with the `e_stop
 - `linear_speed_presets` [*list[float]*, default: **[0.5, 1.0, 2.0]**]: Selectable robot maximum linear speed for cmd_vel in value range from 0.0 to 10.0.
 - `angular_speed_presets` [*list[float]*, default: **[0.5, 1.0, 2.0]**]: Selectable robot maximum angular speed for cmd_vel in value range from 0.0 to 10.0.
 - `speed_preset_channel` [*int*, default: **11**]: RC channel (1-based, 1-16) of the tri-state switch selecting the speed preset (SG on TX16S).
+- `aux_channels.ch<N>` [*string*, default: **""**]: Interface of auxiliary RC channel N (1-16): `set_bool`, `trigger` or `empty` service client, or `float` or `bool` publisher, named `crsf_channel<N>/<interface>`. Empty string leaves the channel unused. Channels used by other parameters are rejected.

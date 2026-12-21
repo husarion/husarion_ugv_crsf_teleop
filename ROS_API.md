@@ -10,18 +10,22 @@ The main package for controlling robots using a CRSF compatible remote control. 
 
 ### Launch Files
 
-- `teleop.launch.yaml`: Launches crsf_teleop_node node. Automatically respawns node if a remote controller is connected. A namespace of a node can be set using the `namespace` launch argument. A custom parameters file can be provided by setting the `params_file` launch argument.
+- `teleop.launch.yaml`: Launches crsf_teleop_node node. Automatically respawns node if a remote controller is connected. Parameters files are loaded in order, a later file overriding an earlier one: `common.yaml`, `robot/<robot_model>.yaml`, `radio/<radio>.yaml` and `params_file`.
 
 #### Parameters
 
-- `namespace` [*string*, default: **`""`**]: Namespace for the node.
-- `params_file` [*string*, default: **`config/crsf_teleop_${ROBOT_MODEL}.yaml`**]: Path to the `crsf_teleop_node` parameters file.
+- `config_dir` [*string*, default: **`$(find-pkg-share husarion_ugv_crsf_teleop)/config`**]: Directory with the parameters files.
+- `robot_model` [*string*, default: **`panther`**]: Robot model, one of `panther`, `lynx`.
+- `radio` [*string*, default: **`tx16s`**]: Remote control, one of `tx16s`, `t8l`.
+- `params_file` [*string*, default: **`<config_dir>/custom.yaml`**]: Path to a parameters file loaded last, overriding all other parameters.
+- `namespace` [*string*, default: **`$ROBOT_NAMESPACE`**]: Namespace for the node.
 
 ### Configuration Files
 
-- [`crsf_teleop_panther.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_panther.yaml): Sets default Panther robot parameter values for the crsf_teleop_node when `teleop.launch.yaml` is launched.
-- [`crsf_teleop_lynx.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_lynx.yaml): Sets default Lynx robot parameter values for the crsf_teleop_node when `teleop.launch.yaml` is launched.
-- [`t8l_crsf_teleop_panther.yaml`](./husarion_ugv_crsf_teleop/config/t8l_crsf_teleop_panther.yaml), [`t8l_crsf_teleop_lynx.yaml`](./husarion_ugv_crsf_teleop/config/t8l_crsf_teleop_lynx.yaml): Panther and Lynx parameter values for the RadioMaster T8L remote control.
+- [`common.yaml`](./husarion_ugv_crsf_teleop/config/common.yaml): Parameters shared by all robots and remote controls.
+- [`robot/panther.yaml`](./husarion_ugv_crsf_teleop/config/robot/panther.yaml), [`robot/lynx.yaml`](./husarion_ugv_crsf_teleop/config/robot/lynx.yaml): Speed presets of the Panther and Lynx robots.
+- [`radio/tx16s.yaml`](./husarion_ugv_crsf_teleop/config/radio/tx16s.yaml), [`radio/t8l.yaml`](./husarion_ugv_crsf_teleop/config/radio/t8l.yaml): Channel mapping of the RadioMaster TX16S and T8L remote controls.
+- [`custom.yaml`](./husarion_ugv_crsf_teleop/config/custom.yaml): User parameters, empty by default.
 
 ### ROS Nodes
 
@@ -43,11 +47,16 @@ The following channels are used for controlling the robot via the TX16S remote c
 
 - `cmd_vel` [*geometry_msgs/Twist*]: Publishes velocity commands to the robot.
 - `link_status` [*panther_crsf_teleop_msgs/LinkStatus*]: Describes a radio link status between the remote control and the robot. Parameters are described in the [CRSF_FRAMETYPE_LINK_STATISTICS frame documentation](https://github.com/crsf-wg/crsf/wiki/CRSF_FRAMETYPE_LINK_STATISTICS).
+- `crsf_channel<N>/float` [*std_msgs/Float32*]: Channel value in range [-1.0, 1.0], if `aux_channels.ch<N>` is `float`.
+- `crsf_channel<N>/bool` [*std_msgs/Bool*]: Switch state, if `aux_channels.ch<N>` is `bool`.
 
 ##### Service Clients
 
 - `hardware/e_stop_trigger` [*std_srvs/Trigger*]: Triggers an emergency stop.
 - `hardware/e_stop_reset` [*std_srvs/Trigger*]: Resets an emergency stop.
+- `crsf_channel<N>/set_bool` [*std_srvs/SetBool*]: Called with the switch state whenever it changes, if `aux_channels.ch<N>` is `set_bool`.
+- `crsf_channel<N>/trigger` [*std_srvs/Trigger*]: Called when the switch is turned on, if `aux_channels.ch<N>` is `trigger`.
+- `crsf_channel<N>/empty` [*std_srvs/Empty*]: Called when the switch is turned on, if `aux_channels.ch<N>` is `empty`.
 
 ##### Parameters
 
@@ -62,3 +71,4 @@ The following channels are used for controlling the robot via the TX16S remote c
 - `linear_speed_presets` [*double_array*, default: **[0.5, 1.0, 2.0]**]: Selectable robot maximum linear speed for `cmd_vel` topic.
 - `angular_speed_presets` [*double_array*, default: **[0.5, 1.0, 2.0]**]: Selectable robot maximum angular speed for the `cmd_vel` topic.
 - `speed_preset_channel` [*int*, default: **11**]: RC channel (1-based, 1-16) of the tri-state switch selecting the speed preset.
+- `aux_channels.ch<N>` [*string*, default: **""**]: Interface of auxiliary RC channel N (1-16): `set_bool`, `trigger`, `empty`, `float` or `bool`. Empty string leaves the channel unused. Channels used by other parameters are rejected.
