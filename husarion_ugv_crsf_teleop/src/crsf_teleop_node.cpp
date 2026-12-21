@@ -425,6 +425,10 @@ void CrsfTeleopNode::HandleConnectionLost()
   // Receiver is gone, treat it like a lost radio link
   if (link_status_.lq != 0) {
     link_status_.lq = 0;
+    link_status_.downlink_lq = 0;
+    link_status_.header.stamp = now();
+    link_status_pub_->publish(link_status_);
+
     RCLCPP_ERROR(get_logger(), "Connection lost");
     PublishTwist(geometry_msgs::msg::Twist());
   }
