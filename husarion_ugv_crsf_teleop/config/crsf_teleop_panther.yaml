@@ -12,8 +12,10 @@
       linear_speed_presets: [0.4, 1.2, 2.0]
       angular_speed_presets: [0.39, 0.78, 1.88]
       speed_preset_channel: 8
-      channels_srv_setbool: []
-      channels_srv_trigger: []
-      channels_srv_empty: []
-      channels_msg_float: []
-      channels_msg_bool: []
+      # RC channels mapped to services and topics, e.g. [9, 10].
+      # keep unused entries commented out.
+      # channels_srv_setbool: []
+      # channels_srv_trigger: []
+      # channels_srv_empty: []
+      # channels_msg_float: []
+      # channels_msg_bool: []

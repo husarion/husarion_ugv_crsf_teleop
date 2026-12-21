@@ -37,11 +37,8 @@ ament_target_dependencies(crsf_teleop_component ${PACKAGE_DEPENDENCIES})
 rclcpp_components_register_nodes(crsf_teleop_component
                                  "husarion_ugv_crsf_teleop::CrsfTeleopNode")
 
-# Removes empty lists from parameters files, which rclcpp cannot load
-add_library(params_file STATIC src/params_file.cpp)
-
 add_executable(crsf_teleop_node src/main.cpp)
-target_link_libraries(crsf_teleop_node crsf_teleop_component params_file)
+target_link_libraries(crsf_teleop_node crsf_teleop_component)
 ament_target_dependencies(crsf_teleop_node rclcpp)
 
 install(
@@ -58,9 +55,6 @@ if(BUILD_TESTING)
 
   ament_add_gtest(${PROJECT_NAME}_test_crsf test/test_crsf.cpp)
   target_link_libraries(${PROJECT_NAME}_test_crsf crsf)
-
-  ament_add_gtest(${PROJECT_NAME}_test_params_file test/test_params_file.cpp)
-  target_link_libraries(${PROJECT_NAME}_test_params_file params_file)
 endif()
 
 ament_package()

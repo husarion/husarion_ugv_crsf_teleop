@@ -12,34 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <cstdio>
 #include <exception>
-#include <filesystem>
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
-#include <vector>
 
 #include "husarion_ugv_crsf_teleop/crsf_teleop_node.hpp"
-#include "husarion_ugv_crsf_teleop/params_file.hpp"
 
 int main(int argc, char ** argv)
 {
-  using husarion_ugv_crsf_teleop::SanitizeParamsFileArguments;
-
-  // Allow `key: []` in parameters files, which rclcpp cannot load on its own
-  const auto sanitized = SanitizeParamsFileArguments(argc, argv);
-  std::vector<const char *> args;
-  for (const auto & arg : sanitized.args) {
-    args.push_back(arg.c_str());
-  }
-
-  rclcpp::init(static_cast<int>(args.size()), args.data());
-
-  // Parameters files are parsed during rclcpp::init()
-  for (const auto & file : sanitized.temp_files) {
-    std::error_code ec;
-    std::filesystem::remove(file, ec);
-  }
+  rclcpp::init(argc, argv);
 
   int exit_code = 0;
   try {
