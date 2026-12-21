@@ -15,7 +15,9 @@
 #include "husarion_ugv_crsf_teleop/serial_port.hpp"
 
 #include <fcntl.h>
+#include <linux/serial.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -103,6 +105,15 @@ void SerialPort::Open(const std::string & port, int baud)
     const auto msg = ErrnoString("Failed to configure " + port);
     ::close(fd);
     throw std::runtime_error(msg);
+  }
+
+  // USB serial adapters buffer received bytes before passing them on (FTDI by 16 ms by
+  // default, which delivered RC frames in bursts every ~80 ms). Low latency mode makes them
+  // pass data on right away. Not every driver supports it, so failure is ignored.
+  serial_struct serial{};
+  if (::ioctl(fd, TIOCGSERIAL, &serial) == 0) {
+    serial.flags |= ASYNC_LOW_LATENCY;
+    ::ioctl(fd, TIOCSSERIAL, &serial);
   }
 
   ::tcflush(fd, TCIFLUSH);

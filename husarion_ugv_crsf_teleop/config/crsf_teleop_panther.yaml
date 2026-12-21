@@ -6,12 +6,15 @@
       cmd_vel_stamped: true
       cmd_vel_topic: cmd_vel
       e_stop_republish: false
-      e_stop_channel: 5
       enable_cmd_vel_silence_switch: true
-      cmd_vel_silence_channel: 7
       linear_speed_presets: [0.4, 1.2, 2.0]
       angular_speed_presets: [0.39, 0.78, 1.88]
-      speed_preset_channel: 8
+
+      linear_velocity_channel: 2
+      angular_velocity_channel: 4
+      e_stop_channel: 5
+      cmd_vel_silence_channel: 7
+      speed_preset_channel: 11
       # RC channels mapped to services and topics, e.g. [9, 10].
       # keep unused entries commented out.
       # channels_srv_setbool: []

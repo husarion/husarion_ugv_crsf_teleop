@@ -75,7 +75,7 @@ command: >
       ros2 launch husarion_ugv_crsf_teleop teleop.launch.yaml params_file:=/config/crsf_teleop_lynx.yaml
 ```
 
-Default parameter files for Panther and Lynx can be found in the `husarion_ugv_crsf_teleop/config` directory and can be changed directly.
+Default parameter files for Panther and Lynx can be found in the `husarion_ugv_crsf_teleop/config` directory and can be changed directly. Files prefixed with `t8l_` (e.g. `t8l_crsf_teleop_panther.yaml`) are set up for the RadioMaster T8L remote control.
 Custom parameters file can be provided by setting the `params_file` launch argument.
 
 #### 5. Start Docker service
@@ -129,8 +129,10 @@ ros2 topic echo /<namespace>/link_status
 
 Sticks are mapped to the following axes:
 
-- Left stick horizontal: angular velocity
-- Right stick vertical: linear velocity
+- Left stick horizontal (channel 4): angular velocity
+- Right stick vertical (channel 2): linear velocity
+
+The stick channels can be remapped with the `linear_velocity_channel` and `angular_velocity_channel` parameters.
 
 RC controller has some additional buttons that can be used for different functionalities:
 
@@ -165,6 +167,8 @@ The channels used by the SF, SA and SG switches can be remapped with the `e_stop
 - `baud` [*int*, default: **576000**]: CRSF receiver baud rate".
 - `cmd_vel_stamped` [*bool*, default: **False**]: Publish cmd_vel as TwistStamped instead of Twist.
 - `e_stop_republish` [*bool*, default: **False**]:  Rebroadcast asserted e-stop signal once per second
+- `linear_velocity_channel` [*int*, default: **2**]: RC channel (1-based, 1-16) of the stick controlling linear velocity (right vertical on TX16S).
+- `angular_velocity_channel` [*int*, default: **4**]: RC channel (1-based, 1-16) of the stick controlling angular velocity (left horizontal on TX16S).
 - `e_stop_channel` [*int*, default: **5**]: RC channel (1-based, 1-16) of the emergency stop switch (SF on TX16S).
 - `enable_cmd_vel_silence_switch` [*bool*, default: **False**]: Enable cmd_vel silence switch allowing other nodes to take control.
 - `cmd_vel_silence_channel` [*int*, default: **7**]: RC channel (1-based, 1-16) of the cmd_vel silence switch (SA on TX16S).

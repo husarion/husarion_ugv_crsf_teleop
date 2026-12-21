@@ -39,10 +39,9 @@ constexpr double kPadDeadzone = 0.02;
 constexpr std::size_t kSpeedPresetsCount = 3;
 
 // RC remote stick to channel mapping (0-based)
-constexpr std::size_t kRightHorizontalIdx = 1;
-constexpr std::size_t kLeftVerticalIdx = 3;
-
-constexpr auto kSerialPollPeriod = std::chrono::milliseconds(10);
+// The receiver sends RC frames at the radio packet rate (up to 1000 Hz with ELRS). Only the
+// newest frame read in each period is handled, which limits publishing to 50 Hz.
+constexpr auto kSerialPollPeriod = std::chrono::milliseconds(20);
 constexpr auto kSerialReopenPeriod = std::chrono::seconds(2);
 constexpr auto kEStopRepublishPeriod = std::chrono::seconds(1);
 constexpr auto kServiceRequestTimeout = std::chrono::seconds(10);
@@ -96,6 +95,8 @@ CrsfTeleopNode::CrsfTeleopNode(const rclcpp::NodeOptions & options)
   enable_cmd_vel_silence_switch_ = get_parameter("enable_cmd_vel_silence_switch").as_bool();
   linear_speed_presets_ = get_parameter("linear_speed_presets").as_double_array();
   angular_speed_presets_ = get_parameter("angular_speed_presets").as_double_array();
+  linear_velocity_channel_idx_ = GetChannelIndexParameter("linear_velocity_channel");
+  angular_velocity_channel_idx_ = GetChannelIndexParameter("angular_velocity_channel");
   e_stop_channel_idx_ = GetChannelIndexParameter("e_stop_channel");
   cmd_vel_silence_channel_idx_ = GetChannelIndexParameter("cmd_vel_silence_channel");
   speed_preset_channel_idx_ = GetChannelIndexParameter("speed_preset_channel");
@@ -154,6 +155,13 @@ void CrsfTeleopNode::DeclareParameters()
   declare_parameter(
     "angular_speed_presets", std::vector<double>{0.5, 1.0, 2.0},
     DescribeSpeedPresets("Selectable robot maximum angular speed for cmd_vel"));
+  declare_parameter(
+    "linear_velocity_channel", 2,
+    DescribeChannel("RC channel (1-based) of the linear velocity stick (right vertical on TX16S)"));
+  declare_parameter(
+    "angular_velocity_channel", 4,
+    DescribeChannel(
+      "RC channel (1-based) of the angular velocity stick (left horizontal on TX16S)"));
   declare_parameter(
     "e_stop_channel", 5,
     DescribeChannel("RC channel (1-based) of the emergency stop switch (SF on TX16S)"));
@@ -262,6 +270,11 @@ void CrsfTeleopNode::SerialTimerCallback()
     serial_.Close();
     HandleConnectionLost();
   }
+
+  if (latest_channels_) {
+    HandleRcChannels(*latest_channels_);
+    latest_channels_.reset();
+  }
 }
 
 void CrsfTeleopNode::HandleMessage(const crsf::Message & msg)
@@ -272,7 +285,7 @@ void CrsfTeleopNode::HandleMessage(const crsf::Message & msg)
         RCLCPP_WARN(get_logger(), "Invalid RC channels payload length: %zu", msg.payload.size());
         return;
       }
-      HandleRcChannels(crsf::NormalizeChannels(crsf::UnpackChannels(msg.payload)));
+      latest_channels_ = crsf::NormalizeChannels(crsf::UnpackChannels(msg.payload));
       break;
 
     case crsf::PacketType::LINK_STATISTICS:
@@ -313,8 +326,8 @@ void CrsfTeleopNode::HandleRcChannels(const Channels & channels)
     std::lround(channels[speed_preset_channel_idx_]) + 1, 0, kSpeedPresetsCount - 1));
 
   geometry_msgs::msg::Twist twist;
-  twist.linear.x = channels[kRightHorizontalIdx] * linear_speed_presets_[speed_preset];
-  twist.angular.z = -channels[kLeftVerticalIdx] * angular_speed_presets_[speed_preset];
+  twist.linear.x = channels[linear_velocity_channel_idx_] * linear_speed_presets_[speed_preset];
+  twist.angular.z = -channels[angular_velocity_channel_idx_] * angular_speed_presets_[speed_preset];
 
   if (std::abs(twist.linear.x) < kPadDeadzone) {
     twist.linear.x = 0.0;
@@ -398,7 +411,9 @@ void CrsfTeleopNode::HandleLinkStatistics(const std::vector<uint8_t> & payload)
   // Detect connection status
   if (last_lq != 0 && lq == 0) {
     RCLCPP_ERROR(get_logger(), "Connection lost");
-    // Publish empty cmd_vel to stop the robot
+    // Publish empty cmd_vel to stop the robot, and drop channels received before the link
+    // was lost so they do not override it
+    latest_channels_.reset();
     PublishTwist(geometry_msgs::msg::Twist());
   }
 
@@ -432,6 +447,7 @@ void CrsfTeleopNode::HandleConnectionLost()
     RCLCPP_ERROR(get_logger(), "Connection lost");
     PublishTwist(geometry_msgs::msg::Twist());
   }
+  latest_channels_.reset();
 }
 
 void CrsfTeleopNode::EStopRepublishTimerCallback()

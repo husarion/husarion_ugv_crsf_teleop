@@ -21,6 +21,7 @@ The main package for controlling robots using a CRSF compatible remote control. 
 
 - [`crsf_teleop_panther.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_panther.yaml): Sets default Panther robot parameter values for the crsf_teleop_node when `teleop.launch.yaml` is launched.
 - [`crsf_teleop_lynx.yaml`](./husarion_ugv_crsf_teleop/config/crsf_teleop_lynx.yaml): Sets default Lynx robot parameter values for the crsf_teleop_node when `teleop.launch.yaml` is launched.
+- [`t8l_crsf_teleop_panther.yaml`](./husarion_ugv_crsf_teleop/config/t8l_crsf_teleop_panther.yaml), [`t8l_crsf_teleop_lynx.yaml`](./husarion_ugv_crsf_teleop/config/t8l_crsf_teleop_lynx.yaml): Panther and Lynx parameter values for the RadioMaster T8L remote control.
 
 ### ROS Nodes
 
@@ -32,8 +33,8 @@ It is also available as the composable node `husarion_ugv_crsf_teleop::CrsfTeleo
 
 The following channels are used for controlling the robot via the TX16S remote control:
 
-- Channel 2 - Right gimbal up/down - forward/backward velocity
-- Channel 4 - Left gimbal left/right - turning (angular) velocity
+- Channel 2 - Right gimbal up/down - forward/backward velocity (configurable via `linear_velocity_channel`)
+- Channel 4 - Left gimbal left/right - turning (angular) velocity (configurable via `angular_velocity_channel`)
 - Channel 5 - SF switch - emergency stop (configurable via `e_stop_channel`)
 - Channel 7 - SA switch (down position) - silence `cmd_vel` messages, allows other nodes to control the robot while enabling e_stop functionality (configurable via `cmd_vel_silence_channel`)
 - Channel 11 - SG switch - tristate switch, selects robot speed (configurable via `speed_preset_channel`)
@@ -53,6 +54,8 @@ The following channels are used for controlling the robot via the TX16S remote c
 - `serial_port` [*string*, default: **/dev/ttyUSB0**]: Serial port to which the CRSF receiver is connected.
 - `baudrate` [*int*, default: **576000**]: Baudrate of the serial port.
 - `e_stop_republish` [*bool*, default: **False**]: Rebroadcasts asserted emergency stop signal once per second. Will override other emergency stop sources.
+- `linear_velocity_channel` [*int*, default: **2**]: RC channel (1-based, 1-16) of the stick controlling linear velocity.
+- `angular_velocity_channel` [*int*, default: **4**]: RC channel (1-based, 1-16) of the stick controlling angular velocity.
 - `e_stop_channel` [*int*, default: **5**]: RC channel (1-based, 1-16) of the emergency stop switch.
 - `enable_cmd_vel_silence_switch`[*bool*, default: **False**]: Enables remote to disable publishing `cmd_vel` messages on demand. Can be used as a remote emergency stop when using other nodes to control the robot.
 - `cmd_vel_silence_channel` [*int*, default: **7**]: RC channel (1-based, 1-16) of the `cmd_vel` silence switch.

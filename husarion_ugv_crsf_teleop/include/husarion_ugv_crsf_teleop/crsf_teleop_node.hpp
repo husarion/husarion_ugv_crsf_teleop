@@ -89,6 +89,8 @@ private:
   bool enable_cmd_vel_silence_switch_;
   std::vector<double> linear_speed_presets_;
   std::vector<double> angular_speed_presets_;
+  std::size_t linear_velocity_channel_idx_;
+  std::size_t angular_velocity_channel_idx_;
   std::size_t e_stop_channel_idx_;
   std::size_t cmd_vel_silence_channel_idx_;
   std::size_t speed_preset_channel_idx_;
@@ -113,6 +115,7 @@ private:
   SerialPort serial_;
   crsf::Parser parser_;
   std::optional<std::chrono::steady_clock::time_point> last_open_attempt_;
+  std::optional<Channels> latest_channels_;  // newest RC frame not handled yet
   husarion_ugv_crsf_interfaces::msg::LinkStatus link_status_;
   bool rc_e_stop_state_ = true;
 };
