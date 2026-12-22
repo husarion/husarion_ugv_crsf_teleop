@@ -1,0 +1,9 @@
+# Channel mapping for the RadioMaster T8L remote control.
+/**:
+  crsf_teleop:
+    ros__parameters:
+      linear_velocity_channel: 2
+      angular_velocity_channel: 4
+      e_stop_channel: 5
+      cmd_vel_silence_channel: 7
+      speed_preset_channel: 8

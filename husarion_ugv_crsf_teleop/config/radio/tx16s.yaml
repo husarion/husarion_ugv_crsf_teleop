@@ -1,0 +1,9 @@
+# Channel mapping for the RadioMaster TX16S remote control.
+/**:
+  crsf_teleop:
+    ros__parameters:
+      linear_velocity_channel: 2  # right stick vertical
+      angular_velocity_channel: 4  # left stick horizontal
+      e_stop_channel: 5  # SF switch
+      cmd_vel_silence_channel: 7  # SA switch
+      speed_preset_channel: 11  # SG switch

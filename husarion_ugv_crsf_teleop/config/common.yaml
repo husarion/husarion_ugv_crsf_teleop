@@ -1,0 +1,10 @@
+# Parameters shared by all robots and remote controls.
+/**:
+  crsf_teleop:
+    ros__parameters:
+      port: /dev/ttyUSBPAD
+      baud: 576000
+      cmd_vel_stamped: true
+      cmd_vel_topic: cmd_vel
+      e_stop_republish: false
+      enable_cmd_vel_silence_switch: true

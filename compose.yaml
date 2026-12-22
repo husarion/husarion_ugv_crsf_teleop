@@ -15,4 +15,7 @@ services:
       - /dev:/dev
       - ./husarion_ugv_crsf_teleop/config:/config
     command: >
-      ros2 launch husarion_ugv_crsf_teleop teleop.launch.yaml params_file:=/config/crsf_teleop_panther.yaml
+      ros2 launch husarion_ugv_crsf_teleop teleop.launch.yaml
+      config_dir:=/config
+      robot_model:=${ROBOT_MODEL:-panther}
+      radio:=${RADIO:-tx16s}

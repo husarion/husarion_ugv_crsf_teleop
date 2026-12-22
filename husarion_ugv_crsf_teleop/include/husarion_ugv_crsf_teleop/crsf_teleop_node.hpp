@@ -1,4 +1,4 @@
-// Copyright 2026 Husarion sp. z o.o.
+// Copyright 2026 Husarion S.A.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -62,8 +62,8 @@ private:
 
   void DeclareParameters();
   std::size_t GetChannelIndexParameter(const std::string & name);
-  std::vector<std::size_t> GetChannelListParameter(const std::string & name);
-  void CreateChannelInterfaces();
+  void CheckAuxChannelIsFree(std::size_t idx, const std::string & name) const;
+  void CreateAuxChannelInterfaces();
 
   void SerialTimerCallback();
   void TryOpenSerial();

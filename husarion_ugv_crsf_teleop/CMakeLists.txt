@@ -59,6 +59,11 @@ if(BUILD_TESTING)
 
   ament_add_gtest(${PROJECT_NAME}_test_crsf test/test_crsf.cpp)
   target_link_libraries(${PROJECT_NAME}_test_crsf crsf)
+
+  ament_add_gtest(${PROJECT_NAME}_test_crsf_teleop_node
+                  test/test_crsf_teleop_node.cpp)
+  target_link_libraries(${PROJECT_NAME}_test_crsf_teleop_node
+                        crsf_teleop_component)
 endif()
 
 ament_package()
