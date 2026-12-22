@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string_view>
 #include <vector>
 
 // CRSF protocol, see https://github.com/crsf-wg/crsf/wiki
@@ -39,6 +40,8 @@ constexpr uint8_t kExtendedTypeStart = 0x28;
 constexpr std::size_t kRcChannelsPackedLength = 22;
 constexpr std::size_t kRcChannelsCount = 16;
 constexpr std::size_t kLinkStatisticsLength = 10;
+constexpr std::size_t kBatterySensorLength = 8;
+constexpr std::size_t kMaxFlightModeLength = 15;  // characters, without the terminating null
 
 enum class PacketType : uint8_t {
   GPS = 0x02,
@@ -85,8 +88,17 @@ struct Message
 uint8_t Crc8DvbS2(uint8_t crc, uint8_t byte);
 uint8_t Crc8DvbS2(const uint8_t * data, std::size_t size);
 
-// Serializes a message into a complete frame (used for testing)
+// Serializes a message into a complete frame
 std::vector<uint8_t> Encode(const Message & msg, uint8_t sync = kSync);
+
+// Builds a BATTERY_SENSOR payload, shown by EdgeTX as the RxBt, Curr, Capa and Bat% sensors.
+// Values are clamped to the field ranges, NaN is sent as 0.
+std::vector<uint8_t> BuildBatterySensorPayload(
+  double voltage, double current, double capacity_used_mah, double remaining_percent);
+
+// Builds a FLIGHT_MODE payload, shown by EdgeTX as the FM sensor. The text is null-terminated
+// and truncated to kMaxFlightModeLength characters.
+std::vector<uint8_t> BuildFlightModePayload(std::string_view mode);
 
 // Splits a byte stream into CRSF frames. Bytes that do not form a valid frame are skipped.
 class Parser

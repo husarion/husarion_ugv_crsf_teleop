@@ -14,6 +14,8 @@
 
 #include "husarion_ugv_crsf_teleop/crsf.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace husarion_ugv_crsf_teleop::crsf
@@ -131,6 +133,39 @@ std::array<uint16_t, kRcChannelsCount> UnpackChannels(const std::vector<uint8_t>
     bits -= 11;
   }
   return channels;
+}
+
+std::vector<uint8_t> BuildBatterySensorPayload(
+  double voltage, double current, double capacity_used_mah, double remaining_percent)
+{
+  const auto to_field = [](double value, double max) -> uint32_t {
+    if (std::isnan(value)) {
+      return 0;
+    }
+    return static_cast<uint32_t>(std::lround(std::clamp(value, 0.0, max)));
+  };
+
+  // All fields are unsigned big-endian: voltage in 0.1 V, current in 0.1 A (uint16),
+  // used capacity in mAh (uint24) and remaining capacity in % (uint8)
+  const uint32_t voltage_dv = to_field(voltage * 10.0, 0xFFFF);
+  const uint32_t current_da = to_field(current * 10.0, 0xFFFF);
+  const uint32_t capacity = to_field(capacity_used_mah, 0xFFFFFF);
+  const uint32_t percent = to_field(remaining_percent, 100.0);
+
+  return {
+    static_cast<uint8_t>(voltage_dv >> 8), static_cast<uint8_t>(voltage_dv),
+    static_cast<uint8_t>(current_da >> 8), static_cast<uint8_t>(current_da),
+    static_cast<uint8_t>(capacity >> 16),  static_cast<uint8_t>(capacity >> 8),
+    static_cast<uint8_t>(capacity),        static_cast<uint8_t>(percent),
+  };
+}
+
+std::vector<uint8_t> BuildFlightModePayload(std::string_view mode)
+{
+  mode = mode.substr(0, kMaxFlightModeLength);
+  std::vector<uint8_t> payload(mode.begin(), mode.end());
+  payload.push_back('\0');
+  return payload;
 }
 
 std::array<double, kRcChannelsCount> NormalizeChannels(

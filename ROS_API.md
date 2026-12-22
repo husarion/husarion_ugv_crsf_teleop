@@ -50,6 +50,11 @@ The following channels are used for controlling the robot via the TX16S remote c
 - `crsf_channel<N>/float` [*std_msgs/Float32*]: Channel value in range [-1.0, 1.0], if `aux_channels.ch<N>` is `float`.
 - `crsf_channel<N>/bool` [*std_msgs/Bool*]: Switch state, if `aux_channels.ch<N>` is `bool`.
 
+##### Subscribes
+
+- `battery/battery_status` [*sensor_msgs/BatteryState*]: Robot battery state, sent to the remote control as telemetry if `send_telemetry` is enabled.
+- `hardware/e_stop` [*std_msgs/Bool*]: Robot emergency stop state, sent to the remote control as telemetry if `send_telemetry` is enabled.
+
 ##### Service Clients
 
 - `hardware/e_stop_trigger` [*std_srvs/Trigger*]: Triggers an emergency stop.
@@ -63,6 +68,7 @@ The following channels are used for controlling the robot via the TX16S remote c
 - `serial_port` [*string*, default: **/dev/ttyUSB0**]: Serial port to which the CRSF receiver is connected.
 - `baudrate` [*int*, default: **576000**]: Baudrate of the serial port.
 - `e_stop_republish` [*bool*, default: **False**]: Rebroadcasts asserted emergency stop signal once per second. Will override other emergency stop sources.
+- `send_telemetry` [*bool*, default: **False**]: Sends the robot state to the remote control once per second. On EdgeTX remote controls the battery state is shown as the `RxBt` (voltage), `Curr` (current), `Capa` (used capacity) and `Bat%` (remaining charge) telemetry sensors, and the emergency stop state as the `FM` (flight mode) sensor, `E-STOP` or `READY`. A change of the emergency stop state is sent immediately. Enabled in `common.yaml`.
 - `linear_velocity_channel` [*int*, default: **2**]: RC channel (1-based, 1-16) of the stick controlling linear velocity.
 - `angular_velocity_channel` [*int*, default: **4**]: RC channel (1-based, 1-16) of the stick controlling angular velocity.
 - `e_stop_channel` [*int*, default: **5**]: RC channel (1-based, 1-16) of the emergency stop switch.

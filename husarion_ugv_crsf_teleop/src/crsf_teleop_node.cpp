@@ -46,6 +46,13 @@ constexpr auto kSerialPollPeriod = std::chrono::milliseconds(20);
 constexpr auto kSerialReopenPeriod = std::chrono::seconds(2);
 constexpr auto kEStopRepublishPeriod = std::chrono::seconds(1);
 constexpr auto kServiceRequestTimeout = std::chrono::seconds(10);
+constexpr auto kTelemetryPeriod = std::chrono::seconds(1);
+// Telemetry stops when the battery state gets older than this, so the remote control shows the
+// sensors as lost instead of a stale value
+constexpr auto kBatteryStateTimeout = std::chrono::seconds(5);
+// Robot e-stop state, sent as the flight mode text
+constexpr const char * kEStopMode = "E-STOP";
+constexpr const char * kReadyMode = "READY";
 
 rcl_interfaces::msg::ParameterDescriptor Describe(const std::string & description)
 {
@@ -142,6 +149,18 @@ CrsfTeleopNode::CrsfTeleopNode(const rclcpp::NodeOptions & options)
     e_stop_republish_timer_ =
       create_wall_timer(kEStopRepublishPeriod, [this]() { EStopRepublishTimerCallback(); });
   }
+
+  if (get_parameter("send_telemetry").as_bool()) {
+    // Best effort is compatible with both reliable and best effort publishers
+    battery_sub_ = create_subscription<sensor_msgs::msg::BatteryState>(
+      "battery/battery_status", rclcpp::SensorDataQoS(),
+      [this](const sensor_msgs::msg::BatteryState::SharedPtr msg) { BatteryStateCallback(msg); });
+    // Same QoS as the publisher, which latches the state and publishes only when it changes
+    e_stop_sub_ = create_subscription<std_msgs::msg::Bool>(
+      "hardware/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
+      [this](const std_msgs::msg::Bool::SharedPtr msg) { EStopStateCallback(msg); });
+    telemetry_timer_ = create_wall_timer(kTelemetryPeriod, [this]() { TelemetryTimerCallback(); });
+  }
 }
 
 void CrsfTeleopNode::DeclareParameters()
@@ -153,6 +172,9 @@ void CrsfTeleopNode::DeclareParameters()
   declare_parameter("cmd_vel_topic", "cmd_vel", Describe("Topic to publish cmd_vel messages to"));
   declare_parameter(
     "e_stop_republish", false, Describe("Rebroadcast asserted e-stop signal once per second"));
+  declare_parameter(
+    "send_telemetry", false,
+    Describe("Send robot battery state to the remote control as CRSF telemetry"));
   declare_parameter(
     "enable_cmd_vel_silence_switch", false,
     Describe("Enable cmd_vel silence switch allowing other nodes to take control"));
@@ -305,6 +327,13 @@ void CrsfTeleopNode::HandleMessage(const crsf::Message & msg)
 
     case crsf::PacketType::LINK_STATISTICS:
       HandleLinkStatistics(msg.payload);
+      break;
+
+    case crsf::PacketType::DEVICE_PING:
+      // Sent by the remote control (EdgeTX, ELRS Lua script) when it searches for devices
+      RCLCPP_DEBUG(
+        get_logger(), "Device ping (Destination: %s, Source: %s)", ToHex(msg.destination).c_str(),
+        ToHex(msg.source).c_str());
       break;
 
     default:
@@ -481,6 +510,82 @@ void CrsfTeleopNode::PublishTwist(const geometry_msgs::msg::Twist & twist)
     cmd_vel_stamped_pub_->publish(msg);
   } else {
     cmd_vel_pub_->publish(twist);
+  }
+}
+
+void CrsfTeleopNode::BatteryStateCallback(const sensor_msgs::msg::BatteryState::SharedPtr msg)
+{
+  battery_state_ = msg;
+  battery_state_time_ = std::chrono::steady_clock::now();
+}
+
+void CrsfTeleopNode::EStopStateCallback(const std_msgs::msg::Bool::SharedPtr msg)
+{
+  const bool changed = robot_e_stop_state_ != msg->data;
+  robot_e_stop_state_ = msg->data;
+  // Show a change right away instead of waiting for the telemetry timer
+  if (changed) {
+    SendEStopTelemetry();
+  }
+}
+
+void CrsfTeleopNode::TelemetryTimerCallback()
+{
+  SendBatteryTelemetry();
+  SendEStopTelemetry();
+}
+
+void CrsfTeleopNode::SendEStopTelemetry()
+{
+  // No timeout, the state is published only when it changes
+  if (!robot_e_stop_state_) {
+    return;
+  }
+
+  crsf::Message msg;
+  msg.type = static_cast<uint8_t>(crsf::PacketType::FLIGHT_MODE);
+  msg.payload = crsf::BuildFlightModePayload(*robot_e_stop_state_ ? kEStopMode : kReadyMode);
+  SendFrame(msg);
+}
+
+void CrsfTeleopNode::SendBatteryTelemetry()
+{
+  if (
+    !battery_state_ ||
+    std::chrono::steady_clock::now() - battery_state_time_ > kBatteryStateTimeout) {
+    return;
+  }
+
+  const auto & battery = *battery_state_;
+  // Used capacity is only known if the battery reports both its capacity and charge
+  double capacity_used_mah = 0.0;
+  if (std::isfinite(battery.capacity) && std::isfinite(battery.charge)) {
+    capacity_used_mah = (battery.capacity - battery.charge) * 1000.0;
+  }
+
+  crsf::Message msg;
+  msg.type = static_cast<uint8_t>(crsf::PacketType::BATTERY_SENSOR);
+  // BatteryState current is negative while discharging, CRSF current is unsigned
+  msg.payload = crsf::BuildBatterySensorPayload(
+    battery.voltage, std::abs(battery.current), capacity_used_mah, battery.percentage * 100.0);
+  SendFrame(msg);
+}
+
+void CrsfTeleopNode::SendFrame(const crsf::Message & msg)
+{
+  if (!serial_.IsOpen()) {
+    return;
+  }
+
+  const auto frame = crsf::Encode(msg);
+  try {
+    if (serial_.Write(frame.data(), frame.size()) != frame.size()) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 5000, "Serial output buffer full, telemetry frame dropped");
+    }
+  } catch (const std::runtime_error & e) {
+    // A failed port is detected and reopened by the serial timer
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "%s", e.what());
   }
 }
 

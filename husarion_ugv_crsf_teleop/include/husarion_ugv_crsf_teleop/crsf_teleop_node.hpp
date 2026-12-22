@@ -23,6 +23,7 @@
 #include <husarion_ugv_crsf_interfaces/msg/link_status.hpp>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/battery_state.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_srvs/srv/empty.hpp>
@@ -77,6 +78,13 @@ private:
   void EStopRepublishTimerCallback();
   void PublishTwist(const geometry_msgs::msg::Twist & twist);
 
+  void BatteryStateCallback(const sensor_msgs::msg::BatteryState::SharedPtr msg);
+  void EStopStateCallback(const std_msgs::msg::Bool::SharedPtr msg);
+  void TelemetryTimerCallback();
+  void SendBatteryTelemetry();
+  void SendEStopTelemetry();
+  void SendFrame(const crsf::Message & msg);
+
   template <typename ServiceT>
   void CallService(
     const typename rclcpp::Client<ServiceT>::SharedPtr & client,
@@ -108,8 +116,12 @@ private:
   std::vector<MessageChannel<std_msgs::msg::Float32>> float_channels_;
   std::vector<MessageChannel<std_msgs::msg::Bool>> bool_channels_;
 
+  rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr battery_sub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr e_stop_sub_;
+
   rclcpp::TimerBase::SharedPtr serial_timer_;
   rclcpp::TimerBase::SharedPtr e_stop_republish_timer_;
+  rclcpp::TimerBase::SharedPtr telemetry_timer_;
 
   // State
   SerialPort serial_;
@@ -118,6 +130,9 @@ private:
   std::optional<Channels> latest_channels_;  // newest RC frame not handled yet
   husarion_ugv_crsf_interfaces::msg::LinkStatus link_status_;
   bool rc_e_stop_state_ = true;
+  sensor_msgs::msg::BatteryState::SharedPtr battery_state_;  // newest, for telemetry
+  std::chrono::steady_clock::time_point battery_state_time_;
+  std::optional<bool> robot_e_stop_state_;  // unknown until the first message
 };
 
 }  // namespace husarion_ugv_crsf_teleop

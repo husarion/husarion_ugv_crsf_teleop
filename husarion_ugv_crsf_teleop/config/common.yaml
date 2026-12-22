@@ -8,3 +8,4 @@
       cmd_vel_topic: cmd_vel
       e_stop_republish: false
       enable_cmd_vel_silence_switch: true
+      send_telemetry: true

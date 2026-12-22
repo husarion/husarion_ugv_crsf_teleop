@@ -20,6 +20,7 @@ set(PACKAGE_DEPENDENCIES
     rcl_interfaces
     rclcpp
     rclcpp_components
+    sensor_msgs
     std_msgs
     std_srvs)
 

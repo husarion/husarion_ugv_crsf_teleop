@@ -162,4 +162,20 @@ std::size_t SerialPort::Read(uint8_t * buffer, std::size_t size)
   return static_cast<std::size_t>(n);
 }
 
+std::size_t SerialPort::Write(const uint8_t * data, std::size_t size)
+{
+  if (fd_ < 0) {
+    throw std::runtime_error("Serial port is not open");
+  }
+
+  const ssize_t n = ::write(fd_, data, size);
+  if (n < 0) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+      return 0;
+    }
+    throw std::runtime_error(ErrnoString("Serial port write failed"));
+  }
+  return static_cast<std::size_t>(n);
+}
+
 }  // namespace husarion_ugv_crsf_teleop

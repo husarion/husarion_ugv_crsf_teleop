@@ -41,6 +41,10 @@ public:
   // Throws std::runtime_error if the port fails, e.g. the device was unplugged.
   std::size_t Read(uint8_t * buffer, std::size_t size);
 
+  // Writes without blocking. Returns the number of bytes written, which is less than size if
+  // the output buffer is full. Throws std::runtime_error if the port fails.
+  std::size_t Write(const uint8_t * data, std::size_t size);
+
   static bool IsBaudSupported(int baud);
 
 private:
