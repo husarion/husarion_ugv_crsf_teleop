@@ -20,7 +20,7 @@ launch:
 
   - arg:
       name: robot_model
-      default: panther
+      default: $(env ROBOT_MODEL_NAME panther)
       description: Robot model, selects speed presets from robot/<robot_model>.yaml.
       # Restricted, because launch_ros only warns about a missing parameters file and the
       # node would then silently run with default speed presets

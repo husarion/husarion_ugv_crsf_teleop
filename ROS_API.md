@@ -15,7 +15,7 @@ The main package for controlling robots using a CRSF compatible remote control. 
 #### Parameters
 
 - `config_dir` [*string*, default: **`$(find-pkg-share husarion_ugv_crsf_teleop)/config`**]: Directory with the parameters files.
-- `robot_model` [*string*, default: **`panther`**]: Robot model, one of `panther`, `lynx`.
+- `robot_model` [*string*, default: **`$ROBOT_MODEL_NAME`**, or **`panther`** if not set]: Robot model, one of `panther`, `lynx`.
 - `radio` [*string*, default: **`tx16s`**]: Remote control, one of `tx16s`, `t8l`.
 - `params_file` [*string*, default: **`<config_dir>/custom.yaml`**]: Path to a parameters file loaded last, overriding all other parameters.
 - `namespace` [*string*, default: **`$ROBOT_NAMESPACE`**]: Namespace for the node.
@@ -68,7 +68,8 @@ The following channels are used for controlling the robot via the TX16S remote c
 - `serial_port` [*string*, default: **/dev/ttyUSB0**]: Serial port to which the CRSF receiver is connected.
 - `baudrate` [*int*, default: **576000**]: Baudrate of the serial port.
 - `e_stop_republish` [*bool*, default: **False**]: Rebroadcasts asserted emergency stop signal once per second. Will override other emergency stop sources.
-- `send_telemetry` [*bool*, default: **False**]: Sends the robot state to the remote control once per second. On EdgeTX remote controls the battery state is shown as the `RxBt` (voltage), `Curr` (current), `Capa` (used capacity) and `Bat%` (remaining charge) telemetry sensors, and the emergency stop state as the `FM` (flight mode) sensor, `E-STOP` or `READY`. A change of the emergency stop state is sent immediately. Enabled in `common.yaml`.
+- `send_telemetry` [*bool*, default: **False**]: Sends the robot state to the remote control once per second. On EdgeTX remote controls the battery state is shown as the `RxBt` (voltage), `Curr` (current), `Capa` (used capacity) and `Bat%` (remaining charge) telemetry sensors, and the emergency stop state as the `FM` (flight mode) sensor, `E-STOP` or `READY`. A change of the emergency stop state is sent immediately. The node also answers CRSF device pings with its `robot_name`, used by remote control widgets to recognize the robot. Enabled in `common.yaml`.
+- `robot_name` [*string*, default: **husarion_ugv**]: Robot name sent to the remote control in answer to a device ping, if `send_telemetry` is enabled. Set to `panther` or `lynx` in `robot/<robot_model>.yaml`.
 - `linear_velocity_channel` [*int*, default: **2**]: RC channel (1-based, 1-16) of the stick controlling linear velocity.
 - `angular_velocity_channel` [*int*, default: **4**]: RC channel (1-based, 1-16) of the stick controlling angular velocity.
 - `e_stop_channel` [*int*, default: **5**]: RC channel (1-based, 1-16) of the emergency stop switch.

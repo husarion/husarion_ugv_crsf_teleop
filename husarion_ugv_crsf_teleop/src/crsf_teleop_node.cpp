@@ -140,8 +140,6 @@ CrsfTeleopNode::CrsfTeleopNode(const rclcpp::NodeOptions & options)
 
   CreateAuxChannelInterfaces();
 
-  // The serial port is opened (and reopened after a failure) from the timer, so the node
-  // does not block its executor while the receiver is unavailable
   TryOpenSerial();
   serial_timer_ = create_wall_timer(kSerialPollPeriod, [this]() { SerialTimerCallback(); });
 
@@ -150,12 +148,12 @@ CrsfTeleopNode::CrsfTeleopNode(const rclcpp::NodeOptions & options)
       create_wall_timer(kEStopRepublishPeriod, [this]() { EStopRepublishTimerCallback(); });
   }
 
-  if (get_parameter("send_telemetry").as_bool()) {
-    // Best effort is compatible with both reliable and best effort publishers
+  send_telemetry_ = get_parameter("send_telemetry").as_bool();
+  robot_name_ = get_parameter("robot_name").as_string();
+  if (send_telemetry_) {
     battery_sub_ = create_subscription<sensor_msgs::msg::BatteryState>(
       "battery/battery_status", rclcpp::SensorDataQoS(),
       [this](const sensor_msgs::msg::BatteryState::SharedPtr msg) { BatteryStateCallback(msg); });
-    // Same QoS as the publisher, which latches the state and publishes only when it changes
     e_stop_sub_ = create_subscription<std_msgs::msg::Bool>(
       "hardware/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
       [this](const std_msgs::msg::Bool::SharedPtr msg) { EStopStateCallback(msg); });
@@ -174,7 +172,12 @@ void CrsfTeleopNode::DeclareParameters()
     "e_stop_republish", false, Describe("Rebroadcast asserted e-stop signal once per second"));
   declare_parameter(
     "send_telemetry", false,
-    Describe("Send robot battery state to the remote control as CRSF telemetry"));
+    Describe(
+      "Send robot battery and e-stop state to the remote control as CRSF telemetry, and answer "
+      "device pings"));
+  declare_parameter(
+    "robot_name", "husarion_ugv",
+    Describe("Robot name sent to the remote control in answer to a device ping"));
   declare_parameter(
     "enable_cmd_vel_silence_switch", false,
     Describe("Enable cmd_vel silence switch allowing other nodes to take control"));
@@ -201,8 +204,6 @@ void CrsfTeleopNode::DeclareParameters()
     "speed_preset_channel", 11,
     DescribeChannel("RC channel (1-based) of the tri-state speed preset switch (SG on TX16S)"));
 
-  // One string per channel instead of a list of channels per interface type, so unused
-  // channels are simply omitted from the parameters file (an empty YAML list has no type)
   for (std::size_t channel = 1; channel <= crsf::kRcChannelsCount; ++channel) {
     auto descriptor = Describe(
       "Interface of auxiliary RC channel " + std::to_string(channel) +
@@ -330,10 +331,12 @@ void CrsfTeleopNode::HandleMessage(const crsf::Message & msg)
       break;
 
     case crsf::PacketType::DEVICE_PING:
-      // Sent by the remote control (EdgeTX, ELRS Lua script) when it searches for devices
+      // Sent by the remote control (EdgeTX, ELRS Lua script, RobotImg widget) when it searches
+      // for devices
       RCLCPP_DEBUG(
         get_logger(), "Device ping (Destination: %s, Source: %s)", ToHex(msg.destination).c_str(),
         ToHex(msg.source).c_str());
+      HandleDevicePing(msg);
       break;
 
     default:
@@ -342,6 +345,27 @@ void CrsfTeleopNode::HandleMessage(const crsf::Message & msg)
         msg.payload.size());
       break;
   }
+}
+
+void CrsfTeleopNode::HandleDevicePing(const crsf::Message & ping)
+{
+  // Answering is a write to the receiver, like the telemetry it is disabled with send_telemetry
+  if (!send_telemetry_) {
+    return;
+  }
+  if (
+    ping.destination != crsf::kAddressBroadcast &&
+    ping.destination != crsf::kAddressFlightController) {
+    return;
+  }
+
+  // The robot answers as the flight controller, the device a receiver normally talks to
+  crsf::Message info;
+  info.type = static_cast<uint8_t>(crsf::PacketType::DEVICE_INFO);
+  info.destination = ping.source;
+  info.source = crsf::kAddressFlightController;
+  info.payload = crsf::BuildDeviceInfoPayload(robot_name_);
+  SendFrame(info);
 }
 
 void CrsfTeleopNode::HandleRcChannels(const Channels & channels)

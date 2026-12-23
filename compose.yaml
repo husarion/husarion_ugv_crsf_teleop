@@ -7,15 +7,15 @@ services:
     pid: host
     restart: unless-stopped
     privileged: true
+    env_file:
+      - path: /home/husarion/config/common/.env
+        required: false
     environment:
-      - RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}
-      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
-      - ROBOT_NAMESPACE=${ROBOT_NAMESPACE:-panther}
+      - ROBOT_MODEL_NAME=${ROBOT_MODEL_NAME:-panther}
     volumes:
       - /dev:/dev
       - ./husarion_ugv_crsf_teleop/config:/config
     command: >
       ros2 launch husarion_ugv_crsf_teleop teleop.launch.yaml
       config_dir:=/config
-      robot_model:=${ROBOT_MODEL:-panther}
       radio:=${RADIO:-tx16s}

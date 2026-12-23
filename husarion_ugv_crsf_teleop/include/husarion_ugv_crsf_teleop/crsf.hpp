@@ -42,6 +42,11 @@ constexpr std::size_t kRcChannelsCount = 16;
 constexpr std::size_t kLinkStatisticsLength = 10;
 constexpr std::size_t kBatterySensorLength = 8;
 constexpr std::size_t kMaxFlightModeLength = 15;  // characters, without the terminating null
+constexpr std::size_t kMaxDeviceNameLength = 31;  // characters, without the terminating null
+
+// Device addresses used in extended frames
+constexpr uint8_t kAddressBroadcast = 0x00;
+constexpr uint8_t kAddressFlightController = 0xC8;
 
 enum class PacketType : uint8_t {
   GPS = 0x02,
@@ -99,6 +104,11 @@ std::vector<uint8_t> BuildBatterySensorPayload(
 // Builds a FLIGHT_MODE payload, shown by EdgeTX as the FM sensor. The text is null-terminated
 // and truncated to kMaxFlightModeLength characters.
 std::vector<uint8_t> BuildFlightModePayload(std::string_view mode);
+
+// Builds a DEVICE_INFO payload (without the destination and source of the extended frame) for a
+// device without parameters: [name][0][serial][hardware id][firmware id][parameter count]
+// [parameter version]. The name is truncated to kMaxDeviceNameLength characters.
+std::vector<uint8_t> BuildDeviceInfoPayload(std::string_view name);
 
 // Splits a byte stream into CRSF frames. Bytes that do not form a valid frame are skipped.
 class Parser

@@ -168,6 +168,19 @@ std::vector<uint8_t> BuildFlightModePayload(std::string_view mode)
   return payload;
 }
 
+std::vector<uint8_t> BuildDeviceInfoPayload(std::string_view name)
+{
+  name = name.substr(0, kMaxDeviceNameLength);
+  std::vector<uint8_t> payload(name.begin(), name.end());
+  payload.push_back('\0');
+  // Serial number, hardware and firmware ids (uint32 each) are not used. A serial number of
+  // "ELRS" would make the ELRS Lua script treat the robot as an ELRS device, so it stays 0.
+  payload.insert(payload.end(), 12, 0);
+  payload.push_back(0);  // parameter count
+  payload.push_back(0);  // parameter protocol version
+  return payload;
+}
+
 std::array<double, kRcChannelsCount> NormalizeChannels(
   const std::array<uint16_t, kRcChannelsCount> & channels)
 {

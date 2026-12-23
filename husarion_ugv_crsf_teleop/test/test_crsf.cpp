@@ -236,6 +236,39 @@ TEST(FlightModeTest, TruncatesLongText)
   EXPECT_EQ(payload.back(), '\0');
 }
 
+TEST(DeviceInfoTest, BuildsPayloadWithoutParameters)
+{
+  const auto payload = crsf::BuildDeviceInfoPayload("lynx");
+
+  std::vector<uint8_t> expected{'l', 'y', 'n', 'x', '\0'};
+  expected.insert(expected.end(), 12, 0);  // serial number, hardware and firmware ids
+  expected.push_back(0);                   // parameter count
+  expected.push_back(0);                   // parameter protocol version
+  EXPECT_EQ(payload, expected);
+}
+
+TEST(DeviceInfoTest, TruncatesLongName)
+{
+  const auto payload = crsf::BuildDeviceInfoPayload(std::string(100, 'x'));
+
+  ASSERT_EQ(payload.size(), crsf::kMaxDeviceNameLength + 1 + 14);
+  EXPECT_EQ(payload[crsf::kMaxDeviceNameLength], '\0');
+}
+
+TEST(DeviceInfoTest, EncodesExtendedFrameThatFits)
+{
+  crsf::Message msg;
+  msg.type = static_cast<uint8_t>(crsf::PacketType::DEVICE_INFO);
+  msg.destination = 0xEA;
+  msg.source = crsf::kAddressFlightController;
+  msg.payload = crsf::BuildDeviceInfoPayload(std::string(100, 'x'));
+
+  const auto frame = crsf::Encode(msg);  // throws if the longest name does not fit a frame
+  EXPECT_EQ(frame[2], 0x29);
+  EXPECT_EQ(frame[3], 0xEA);
+  EXPECT_EQ(frame[4], crsf::kAddressFlightController);
+}
+
 int main(int argc, char ** argv)
 {
   testing::InitGoogleTest(&argc, argv);

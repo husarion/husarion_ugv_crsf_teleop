@@ -73,6 +73,7 @@ private:
   void HandleRcChannels(const Channels & channels);
   void HandleChannelServicesAndMessages(const Channels & channels);
   void HandleLinkStatistics(const std::vector<uint8_t> & payload);
+  void HandleDevicePing(const crsf::Message & ping);
   void HandleConnectionLost();
 
   void EStopRepublishTimerCallback();
@@ -102,6 +103,8 @@ private:
   std::size_t e_stop_channel_idx_;
   std::size_t cmd_vel_silence_channel_idx_;
   std::size_t speed_preset_channel_idx_;
+  bool send_telemetry_;
+  std::string robot_name_;
 
   // ROS interfaces
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;

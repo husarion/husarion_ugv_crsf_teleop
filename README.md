@@ -68,10 +68,10 @@ cd husarion_ugv_crsf_teleop
 
 #### 4. Select robot and remote control
 
-By default the node is set up to work with the Panther robot and the RadioMaster TX16S remote control. Select a different configuration with the `ROBOT_MODEL` (`panther`, `lynx`) and `RADIO` (`tx16s`, `t8l`) environment variables, e.g.:
+The robot is selected with the `ROBOT_MODEL_NAME` environment variable (`panther`, `lynx`), which is set on the robot from `/run/husarion/robot_config.env`, the same as for `husarion_ugv_ros`. If it is not set, Panther is used. The remote control is selected with the `RADIO` environment variable (`tx16s`, `t8l`), TX16S by default, e.g.:
 
 ```bash
-export ROBOT_MODEL=lynx RADIO=t8l
+export RADIO=t8l
 ```
 
 The parameters are split into files in the `husarion_ugv_crsf_teleop/config` directory, which is mounted into the container:
