@@ -154,8 +154,8 @@ RC controller has some additional buttons that can be used for different functio
 
 ### Service clients
 
-- `hardware/e_stop_trigger` [*std_srvs/Trigger]: Trigger robot emergency stop.
-- `hardware/e_stop_release` [*std_srvs/Trigger]: Release robot emergency stop.
+- `hardware/e_stop_trigger` [*std_srvs/Trigger*]: Trigger robot emergency stop.
+- `hardware/e_stop_reset` [*std_srvs/Trigger*]: Reset robot emergency stop.
 
 ### Parameters
 
